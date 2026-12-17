@@ -105,9 +105,16 @@ public class OrderMail {
         }
         UUID orderId = UUID.fromString(event.path("order_id").asText());
         Map<String, Object> letter = letter(orderId, catalog.order(orderId));
+        // as bytes: an object is sent chunked, without Content-Length, and the site (Django behind uWSGI) sees an empty body
+        byte[] body;
         try {
-            site.post().uri("/api/app/order-notifications/").contentType(MediaType.APPLICATION_JSON).body(letter).retrieve()
-                    .toBodilessEntity();
+            body = json.writeValueAsBytes(letter);
+        } catch (IOException e) {
+            throw new AmqpRejectAndDontRequeueException("Unwritable order letter", e);
+        }
+        try {
+            site.post().uri("/api/app/order-notifications/").contentType(MediaType.APPLICATION_JSON)
+                    .body(body).retrieve().toBodilessEntity();
         } catch (RestClientResponseException e) {
             // the site's error page is not worth the log: the code is
             throw new IllegalStateException("The site answered " + e.getStatusCode().value() + " to the letter of order "

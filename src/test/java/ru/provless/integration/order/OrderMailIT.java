@@ -16,6 +16,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -57,6 +58,8 @@ class OrderMailIT extends ChatConnectorTestBase {
 
         chatwoot.verify(postRequestedFor(urlEqualTo("/api/app/order-notifications/"))
                 .withHeader("Authorization", equalTo("Bearer site-token"))
+                .withHeader("Content-Type", equalTo("application/json"))
+                .withHeader("Content-Length", matching("[1-9]\\d*")) // the site does not read a chunked body
                 .withRequestBody(equalToJson("""
                         {"order_id":"%s","number":1001,"placed_at":"2026-11-03T10:15:00Z",
                          "buyer":{"full_name":"Иванова Анна","phone":"+79990000001"},"organization":null,
