@@ -69,6 +69,14 @@ public final class InboundEvents {
         }
     }
 
+    /** The user's current request: {@code open} false — an agent resolved it (the app offers the topics again). */
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record ConversationStatus(String type, UUID userId, boolean open) {
+        public ConversationStatus(UUID userId, boolean open) {
+            this("conversation.status", userId, open);
+        }
+    }
+
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record Manager(String id, String name, String avatarUrl, boolean isPersonal, String status, Instant lastSeenAt,
                           String role) {

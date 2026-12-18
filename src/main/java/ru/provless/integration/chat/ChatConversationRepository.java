@@ -16,6 +16,9 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
 
     Optional<ChatConversation> findByUserIdAndCurrentTrue(UUID userId);
 
+    @Query("select c.conversationId from ChatConversation c where c.current")
+    List<Long> currentIds();
+
     /** Users whose current request is in {@code inboxId}: they get that inbox's working hours. */
     @Query("select c.userId from ChatConversation c where c.current and c.inboxId = :inboxId")
     List<UUID> currentUsersOfInbox(@Param("inboxId") long inboxId);

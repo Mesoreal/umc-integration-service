@@ -19,6 +19,8 @@ class ChatwootPollsIT extends ChatConnectorTestBase {
 
     @Autowired
     ChatwootPolls polls;
+    @Autowired
+    ConversationStatusSync statuses;
 
     private UUID user;
 
@@ -50,6 +52,25 @@ class ChatwootPollsIT extends ChatConnectorTestBase {
         // nothing new seen: nothing sent
         polls.pollReads();
         assertThat(rabbit.receive(ChatQueues.INBOUND, 1000)).isNull();
+    }
+
+    /** At the start: every current request, open or closed; the previous ones say nothing. */
+    @Test
+    void start_tellsTheStatusOfCurrentRequests() {
+        UUID closed = UUID.randomUUID();
+        jdbc.update("INSERT INTO chatwoot.chat_conversation (conversation_id, user_id, contact_id, inbox_id, status, current) "
+                + "VALUES (16, ?, 43, 5, 'resolved', true), (14, ?, 42, 5, 'resolved', false)", closed, user);
+
+        statuses.sendAll();
+
+        List<String> got = new java.util.ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            got.addAll(receiveUntil(ChatQueues.INBOUND, b -> b.contains("conversation.status"), 5000));
+        }
+        assertThat(got).hasSize(2)
+                .anyMatch(b -> b.contains(user.toString()) && b.contains("\"open\":true"))
+                .anyMatch(b -> b.contains(closed.toString()) && b.contains("\"open\":false"));
+        assertThat(rabbit.receive(ChatQueues.INBOUND, 500)).isNull();
     }
 
     @Test

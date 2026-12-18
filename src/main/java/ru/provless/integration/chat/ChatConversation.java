@@ -59,6 +59,11 @@ public class ChatConversation {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    /** In work: open, pending or snoozed. */
+    public boolean isOpen() {
+        return !"resolved".equals(status);
+    }
+
     public ChatConversation(long conversationId, UUID userId, long contactId, long inboxId, String status) {
         this.conversationId = conversationId;
         this.userId = userId;

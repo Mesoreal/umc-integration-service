@@ -26,6 +26,7 @@ public class ChatConversations {
     private final AppContactService appContacts;
     private final ChatwootPolls polls;
     private final ChatHeader header;
+    private final ChatInboundPublisher inbound;
 
     /** The conversation to put the user's message into, created when there is none or the last one is resolved. */
     public ChatConversation current(UUID userId) {
@@ -37,8 +38,13 @@ public class ChatConversations {
             }
             Optional<ChatwootConversation> live = chatwoot.findConversation(conversation.getConversationId());
             if (live.isPresent() && !live.get().isResolved()) {
+                boolean wasOpen = conversation.isOpen();
                 refresh(conversation, live.get());
-                return repository.save(conversation);
+                ChatConversation saved = repository.save(conversation);
+                if (!wasOpen) { // reopened, its webhook is still on the way and will see no change
+                    inbound.send(new InboundEvents.ConversationStatus(userId, true));
+                }
+                return saved;
             }
             conversation.setCurrent(false);
             conversation.setStatus(live.map(ChatwootConversation::status).orElse("deleted"));
@@ -54,6 +60,7 @@ public class ChatConversations {
         log.info("Chat conversation {} started for userId={} (contact {})", created.id(), userId, contactId);
         // a new request has nobody on it yet: the app shows the personal manager or «Ваш менеджер», not the previous one
         header.send(userId, null, null, null);
+        inbound.send(new InboundEvents.ConversationStatus(userId, true));
         polls.sendHours(userId, created.inboxId());
         return conversation;
     }

@@ -99,6 +99,8 @@ class ChatTransferIT extends ChatConnectorTestBase {
         assertThat((String) JsonPath.read(manager, "$.manager.id")).isEqualTo("cw:8");
         assertThat((String) JsonPath.read(manager, "$.manager.name")).isEqualTo("Олег");
 
+        assertThat(got).anyMatch(b -> b.contains("conversation.status") && b.contains(user.toString()) && b.contains("\"open\":true"));
+
         // copies: the user's message incoming, the answer outgoing quoting the copy, the note a note; the old one gone
         chatwoot.verify(postRequestedFor(urlEqualTo(ACCOUNT + "/contacts/42/contact_inboxes"))
                 .withRequestBody(equalToJson("{\"inbox_id\":6,\"source_id\":\"" + user + "\"}")));

@@ -116,7 +116,7 @@ public class ChatwootEventsProcessor {
     /**
      * Status and assignee of a conversation. For the user's current one a new assignee is the new manager in the app's
      * header (taken off — the personal manager, if any); a resolved one stays current until the user writes again (then
-     * a new request starts).
+     * a new request starts), and the app learns that it is closed.
      */
     void conversationChanged(JsonNode conversation) {
         Optional<UUID> userId = userOf(conversation);
@@ -135,8 +135,8 @@ public class ChatwootEventsProcessor {
             // a late event of a conversation that was moved (and deleted): nothing in it matters any more
             return;
         }
-        String status = conversation.path("status").asText(known.getStatus());
-        known.setStatus(status);
+        boolean wasOpen = known.isOpen();
+        known.setStatus(conversation.path("status").asText(known.getStatus()));
 
         JsonNode assignee = conversation.path("meta").path("assignee");
         Long assigneeId = assignee.isObject() && assignee.hasNonNull("id") ? assignee.path("id").asLong() : null;
@@ -146,6 +146,9 @@ public class ChatwootEventsProcessor {
         if (changed && known.isCurrent()) {
             header.send(userId.get(), assigneeId, assigneeId == null ? null : name(assignee),
                     assigneeId == null ? null : presence(assignee.path("availability_status").asText("offline")));
+        }
+        if (known.isCurrent() && known.isOpen() != wasOpen) {
+            inbound.send(new InboundEvents.ConversationStatus(userId.get(), known.isOpen()));
         }
         transferIfLabelled(known, conversation);
     }
@@ -184,6 +187,7 @@ public class ChatwootEventsProcessor {
                 conversation.path("meta").path("sender").path("id").asLong(), conversation.path("inbox_id").asLong(),
                 conversation.path("status").asText("open"));
         conversations.save(created);
+        inbound.send(new InboundEvents.ConversationStatus(userId, created.isOpen()));
         polls.sendHours(userId, created.getInboxId());
         return created;
     }

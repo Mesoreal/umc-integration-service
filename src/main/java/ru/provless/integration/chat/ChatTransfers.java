@@ -35,11 +35,12 @@ public class ChatTransfers {
     private final ChatwootFiles files;
     private final ChatwootPolls polls;
     private final ChatHeader header;
+    private final ChatInboundPublisher inbound;
     private final DateTimeFormatter stamp;
 
     public ChatTransfers(ChatwootClient chatwoot, ChatInboxes inboxes, ChatConversationRepository conversations,
                          ChatMessageLinkRepository links, ChatTransferCopyRepository copies, ChatwootFiles files,
-                         ChatwootPolls polls, ChatHeader header,
+                         ChatwootPolls polls, ChatHeader header, ChatInboundPublisher inbound,
                          @Value("${chatwoot.chat.copy-timezone:Europe/Moscow}") String timezone) {
         this.chatwoot = chatwoot;
         this.inboxes = inboxes;
@@ -49,6 +50,7 @@ public class ChatTransfers {
         this.files = files;
         this.polls = polls;
         this.header = header;
+        this.inbound = inbound;
         this.stamp = DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of(timezone));
     }
 
@@ -149,6 +151,7 @@ public class ChatTransfers {
         to.setAssigneeId(assignee);
         conversations.save(to);
         header.send(to.getUserId(), assignee, live.map(ChatwootConversation::assigneeName).orElse(null), null);
+        inbound.send(new InboundEvents.ConversationStatus(to.getUserId(), to.isOpen()));
         polls.sendHours(to.getUserId(), to.getInboxId());
         log.info("Conversation {} of userId={} moved to {} as conversation {}", from.getConversationId(), from.getUserId(),
                 inboxes.name(to.getInboxId()), to.getConversationId());

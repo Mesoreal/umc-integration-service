@@ -70,7 +70,8 @@ class ChatOutboundIT extends ChatConnectorTestBase {
         chatwoot.stubFor(get(ACCOUNT + "/conversations/15").willReturn(okJson(conversation(15, "pending"))));
         stubMessage(15, 302);
         outbound(created(UUID.randomUUID(), "два"));
-        receiveUntil(ChatQueues.INBOUND, b -> b.contains("cw:302"), 10_000);
+        assertThat(receiveUntil(ChatQueues.INBOUND, b -> b.contains("cw:302"), 10_000))
+                .noneMatch(b -> b.contains("conversation.status"));
         chatwoot.verify(1, postRequestedFor(urlEqualTo(ACCOUNT + "/conversations")));
 
         // the agent resolved it: the next message is a new request
@@ -78,10 +79,28 @@ class ChatOutboundIT extends ChatConnectorTestBase {
         stubNewConversation(16);
         stubMessage(16, 303);
         outbound(created(UUID.randomUUID(), "три"));
-        receiveUntil(ChatQueues.INBOUND, b -> b.contains("cw:303"), 10_000);
+        assertThat(receiveUntil(ChatQueues.INBOUND, b -> b.contains("cw:303"), 10_000))
+                .anyMatch(b -> b.contains("conversation.status") && b.contains("\"open\":true"));
         chatwoot.verify(2, postRequestedFor(urlEqualTo(ACCOUNT + "/conversations")));
         assertThat(jdbc.queryForObject("SELECT conversation_id FROM chatwoot.chat_conversation WHERE user_id = ? AND current",
                 Long.class, user)).isEqualTo(16L);
+    }
+
+    /** Reopened in Chatwoot, the webhook still on the way: the user's message tells the app already. */
+    @Test
+    void reopenedBeforeItsWebhook_openAgain() {
+        stubNewConversation(15);
+        stubMessage(15, 301);
+        outbound(created(UUID.randomUUID(), "раз"));
+        receiveUntil(ChatQueues.INBOUND, b -> b.contains("cw:301"), 10_000);
+        jdbc.update("UPDATE chatwoot.chat_conversation SET status = 'resolved' WHERE conversation_id = 15");
+        chatwoot.stubFor(get(ACCOUNT + "/conversations/15").willReturn(okJson(conversation(15, "open"))));
+        stubMessage(15, 302);
+
+        outbound(created(UUID.randomUUID(), "два"));
+
+        assertThat(receiveUntil(ChatQueues.INBOUND, b -> b.contains("cw:302"), 10_000))
+                .anyMatch(b -> b.contains("conversation.status") && b.contains("\"open\":true"));
     }
 
     @Test

@@ -167,6 +167,30 @@ class ChatwootWebhookIT extends ChatConnectorTestBase {
         assertThat((Object) JsonPath.read(nobody, "$.manager")).isNull();
     }
 
+    /** Contract §14.1: the app learns that its current request was closed or reopened; other conversations say nothing. */
+    @Test
+    void resolvedAndReopened_reachTheApp_onlyOfTheCurrentRequest() throws Exception {
+        jdbc.update("INSERT INTO chatwoot.chat_conversation (conversation_id, user_id, contact_id, inbox_id, status, current) "
+                + "VALUES (14, ?, 42, 5, 'open', false), (15, ?, 42, 5, 'open', true)", user, user);
+
+        // a late event of the previous request
+        webhook(statusEvent(14, "resolved")).andExpect(status().isOk());
+        // put off is still in work
+        webhook(statusEvent(15, "snoozed")).andExpect(status().isOk());
+        webhook(statusEvent(15, "resolved")).andExpect(status().isOk());
+        webhook(statusEvent(15, "resolved")).andExpect(status().isOk());
+        webhook(statusEvent(15, "open")).andExpect(status().isOk());
+
+        List<String> got = receiveUntil(ChatQueues.INBOUND, b -> b.contains("conversation.status") && b.contains("\"open\":true"), 10_000);
+        assertThat(got).hasSize(2).allSatisfy(b -> assertThat(b).contains("conversation.status").contains(user.toString()));
+        assertThat((Boolean) JsonPath.read(got.getFirst(), "$.open")).isFalse();
+    }
+
+    private String statusEvent(long id, String status) {
+        return "{\"event\":\"conversation_status_changed\","
+                + conversation(id, null, null).replace("\"status\":\"open\"", "\"status\":\"" + status + "\"").substring(1);
+    }
+
     @Test
     void transfersNewConversation_beforeTheTransferRecordsIt_leftToTheTransfer() throws Exception {
         jdbc.update("INSERT INTO chatwoot.chat_conversation (conversation_id, user_id, contact_id, inbox_id, status, current) "
