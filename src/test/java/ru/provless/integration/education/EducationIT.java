@@ -1,5 +1,6 @@
 package ru.provless.integration.education;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
@@ -9,7 +10,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import ru.provless.integration.chat.ChatConnectorTestBase;
-import ru.provless.integration.chat.ChatQueues;
+import ru.provless.integration.chat.ChatOutboundHandler;
+import ru.provless.integration.chat.OutboundEvent;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -30,7 +32,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
-import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Registrations for course dates: the request in the training centre («Приложение — УМЦ» = inbox 7 in the tests) and the exchange with
@@ -45,11 +46,16 @@ class EducationIT extends ChatConnectorTestBase {
 
     @DynamicPropertySource
     static void services(DynamicPropertyRegistry registry) {
-        registry.add("site.url", chatwoot::baseUrl);
-        registry.add("education-service.base-url", chatwoot::baseUrl);
-        registry.add("profile-service.base-url", chatwoot::baseUrl);
+        // catalog-service too: this context may take an order message of OrderRoutingIT from the shared queue
+        for (String service : new String[]{"site.url", "education-service.base-url", "profile-service.base-url", "catalog-service.base-url"}) {
+            registry.add(service, chatwoot::baseUrl);
+        }
     }
 
+    @Autowired
+    ChatOutboundHandler handler;
+    @Autowired
+    ObjectMapper mapper;
     @Autowired
     EducationSiteSync sync;
     @Autowired
@@ -61,7 +67,6 @@ class EducationIT extends ChatConnectorTestBase {
     @BeforeEach
     void setUp() {
         jdbc.update("TRUNCATE chatwoot.chat_registration, chatwoot.personal_manager");
-        drain(ChatQueues.INBOUND);
         jdbc.update("INSERT INTO chatwoot.chat_conversation (conversation_id, user_id, contact_id, inbox_id, status, current) "
                 + "VALUES (30, ?, 42, 7, 'open', true)", user);
         chatwoot.stubFor(get(ACCOUNT + "/conversations/30").willReturn(okJson(
@@ -83,11 +88,9 @@ class EducationIT extends ChatConnectorTestBase {
                 {"registration":{"place":"Мещанская ул., 1","teacher":"Бугрова С. В.","payer":"ООО «Клиника», ИНН 7700000000","price_type":
                  "paid_with_purchase","price":25000.00,"purchase_amount":5000.00},"diploma_confirmed":true}""")));
         UUID message = UUID.randomUUID();
-        outbound(message(message));
-        receiveUntil(ChatQueues.INBOUND, b -> b.contains("client.message_delivered"), 10_000);
-        awaitRouted();
-        outbound(message(message));
-        receiveUntil(ChatQueues.INBOUND, b -> b.contains("client.message_delivered"), 10_000);
+        // not through the queue: the other tests' contexts listen to it too and do not know these services
+        handler.handle(message(message), false);
+        handler.handle(message(message), true);
 
         String messages = ACCOUNT + "/conversations/30/messages";
         chatwoot.verify(1, postRequestedFor(urlEqualTo(messages)).withRequestBody(
@@ -104,8 +107,7 @@ class EducationIT extends ChatConnectorTestBase {
     void servicesDown_shortNote() throws Exception {
         chatwoot.stubFor(get("/internal/education/registrations/" + registration).willReturn(aResponse().withStatus(503)));
         chatwoot.stubFor(get("/internal/profiles/" + user + "/contact-info").willReturn(aResponse().withStatus(503)));
-        outbound(message(UUID.randomUUID()));
-        awaitRouted();
+        handler.handle(message(UUID.randomUUID()), false);
         chatwoot.verify(postRequestedFor(urlEqualTo(ACCOUNT + "/conversations/30/messages"))
                 .withRequestBody(matchingJsonPath("$.private", equalTo("true"))).withRequestBody(containing("Курс: Мезотерапия")));
     }
@@ -195,25 +197,17 @@ class EducationIT extends ChatConnectorTestBase {
         chatwoot.stubFor(get("/internal/education/anonymize").willReturn(okJson("{\"uids\":[]}")));
     }
 
-    private String message(UUID messageId) {
-        return """
+    private OutboundEvent message(UUID messageId) throws Exception {
+        return mapper.readValue("""
                 {"type":"message.created","event_id":"%s","user_id":"%s","message_id":"%s","seq":1,
                  "text":"Заявка на обучение: «Мезотерапия», 20–22 января","attachments":[],"created_at":"2026-12-20T10:00:00Z","order":null,
                  "registration":{"id":"%s","title":"Мезотерапия","date_from":"2027-01-20","date_to":"2027-01-22","waitlist":true}}"""
-                .formatted(UUID.randomUUID(), user, messageId, registration);
+                .formatted(UUID.randomUUID(), user, messageId, registration), OutboundEvent.class);
     }
 
     private Message event(String status, String reason) {
         return new Message("""
                 {"type":"registration.status_changed","registration_id":"%s","user_id":"%s","status":"%s","reason":%s,"title":"Мезотерапия",
                  "date_from":"2027-01-20"}""".formatted(registration, user, status, reason).getBytes(StandardCharsets.UTF_8), new MessageProperties());
-    }
-
-    private void awaitRouted() throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 10_000;
-        while (jdbc.queryForObject("SELECT count(*) FROM chatwoot.chat_registration", Integer.class) == 0) {
-            assertThat(System.currentTimeMillis()).as("the registration is routed in time").isLessThan(deadline);
-            Thread.sleep(100);
-        }
     }
 }
