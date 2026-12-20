@@ -202,3 +202,13 @@ site:
   token: ${AUTH_SITE_TOKEN:}
   # The site's method is not made yet (next sprint): letters are off until ORDER_LETTERS_ENABLED=true in mesoreal-config.
   order-letters: ${ORDER_LETTERS_ENABLED:false}
+  # The exchange of the schedule and registrations (education/task-site.md §4): off until the site has the methods,
+  # EDUCATION_SITE_ENABLED=true in mesoreal-config.
+  education: ${EDUCATION_SITE_ENABLED:false}
+
+# education-service internal API (X-Internal-Auth = internal.api-key): the schedule and registrations.
+education-service:
+  base-url: ${EDUCATION_SERVICE_URL:http://localhost:8083}
+  initial-delay: PT20S
+  schedule-interval: PT5M
+  registrations-interval: PT1M

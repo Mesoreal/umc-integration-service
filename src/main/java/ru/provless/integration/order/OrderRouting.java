@@ -3,16 +3,9 @@ package ru.provless.integration.order;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import ru.provless.integration.chat.ChatConversation;
-import ru.provless.integration.chat.ChatConversations;
-import ru.provless.integration.chat.ChatDepartments;
-import ru.provless.integration.chat.ChatInboxes;
-import ru.provless.integration.chat.ChatTransfers;
+import ru.provless.integration.chat.DepartmentRequests;
 import ru.provless.integration.chat.OutboundEvent;
 import ru.provless.integration.chatwoot.ChatwootClient;
-import ru.provless.integration.chatwoot.ChatwootInboxMember;
-import ru.provless.integration.manager.PersonalManager;
-import ru.provless.integration.manager.PersonalManagerRepository;
 
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
@@ -21,7 +14,6 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -36,24 +28,14 @@ public class OrderRouting {
     static final String SALES = "sales";
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of("Europe/Moscow"));
 
-    private final ChatConversations conversations;
-    private final ChatTransfers transfers;
-    private final ChatInboxes inboxes;
-    private final ChatDepartments departments;
+    private final DepartmentRequests requests;
     private final ChatwootClient chatwoot;
-    private final PersonalManagerRepository personalManagers;
     private final CatalogOrdersClient catalog;
     private final ChatOrderRepository routed;
 
-    public OrderRouting(ChatConversations conversations, ChatTransfers transfers, ChatInboxes inboxes, ChatDepartments departments,
-                        ChatwootClient chatwoot, PersonalManagerRepository personalManagers, CatalogOrdersClient catalog,
-                        ChatOrderRepository routed) {
-        this.conversations = conversations;
-        this.transfers = transfers;
-        this.inboxes = inboxes;
-        this.departments = departments;
+    public OrderRouting(DepartmentRequests requests, ChatwootClient chatwoot, CatalogOrdersClient catalog, ChatOrderRepository routed) {
+        this.requests = requests;
         this.chatwoot = chatwoot;
-        this.personalManagers = personalManagers;
         this.catalog = catalog;
         this.routed = routed;
     }
@@ -62,34 +44,10 @@ public class OrderRouting {
         if (order.id() == null || routed.existsById(order.id())) {
             return;
         }
-        ChatDepartments.Department sales = departments.byKey(SALES)
-                .orElseThrow(() -> new IllegalStateException("No department «" + SALES + "» in chatwoot.chat.departments"));
-        long salesInbox = inboxes.departmentInboxId(sales);
-        ChatConversation request = conversations.existing(userId)
-                .orElseThrow(() -> new IllegalStateException("No request of userId=" + userId + " for order " + order.number()));
-        if (request.getInboxId() != salesInbox) {
-            transfers.transfer(request, sales);
-            request = conversations.existing(userId).orElseThrow();
-        }
-        long conversationId = request.getConversationId();
-        assignPersonalManager(userId, request, salesInbox);
+        long conversationId = requests.moveTo(SALES, userId);
         chatwoot.createPrivateNote(conversationId, note(order), null);
         routed.save(new ChatOrder(order.id(), userId, order.number(), conversationId));
         log.info("Order {} of userId={} is in conversation {} of sales", order.number(), userId, conversationId);
-    }
-
-    /** The personal manager takes it when they are in the sales inbox; otherwise it stays as it is (the queue, or who has it). */
-    private void assignPersonalManager(UUID userId, ChatConversation request, long salesInbox) {
-        Long agent = personalManagers.findByUserId(userId).map(PersonalManager::getAgentId).orElse(null);
-        if (agent == null || Objects.equals(agent, request.getAssigneeId())) {
-            return;
-        }
-        boolean inSales = chatwoot.inboxMembers(salesInbox).stream().map(ChatwootInboxMember::id).anyMatch(agent::equals);
-        if (!inSales) {
-            log.info("Personal manager {} of userId={} is not in sales: the order stays in the queue", agent, userId);
-            return;
-        }
-        chatwoot.assign(request.getConversationId(), agent);
     }
 
     /** The whole order from catalog-service; it does not answer — what the card has, the rest is in the order panel. */

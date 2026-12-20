@@ -24,7 +24,15 @@ public record OutboundEvent(String type, UUID eventId, UUID userId,
                             // client.typing
                             Boolean isTyping,
                             // message.created of a placed order
-                            Order order) {
+                            Order order,
+                            // message.created of a registration for a course date
+                            Registration registration) {
+
+    /** The registration card of the user's message (education/plan.md §4); dates are {@code YYYY-MM-DD}. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record Registration(UUID id, String title, String dateFrom, String dateTo, boolean waitlist) {
+    }
 
     /** The order card of the user's message (orders/plan-manager.md §2.1). */
     @JsonIgnoreProperties(ignoreUnknown = true)

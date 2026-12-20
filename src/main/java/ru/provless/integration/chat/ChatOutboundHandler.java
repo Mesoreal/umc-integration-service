@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import ru.provless.integration.chatwoot.ChatwootClient;
+import ru.provless.integration.education.RegistrationRouting;
 import ru.provless.integration.order.OrderRouting;
 import ru.provless.integration.chatwoot.ChatwootException;
 import ru.provless.integration.chatwoot.ChatwootUpload;
@@ -33,6 +34,7 @@ public class ChatOutboundHandler {
     private final ChatStorage storage;
     private final ChatInboundPublisher inbound;
     private final OrderRouting orders;
+    private final RegistrationRouting registrations;
 
     /** @param redelivered the broker gave this event before: the message may already be in Chatwoot */
     public void handle(OutboundEvent event, boolean redelivered) {
@@ -58,7 +60,7 @@ public class ChatOutboundHandler {
         Optional<ChatMessageLink> known = links.findByMessageId(event.messageId());
         if (known.isPresent()) {
             confirm(known.get());
-            routeOrder(event);
+            route(event);
             return;
         }
         ChatConversation conversation = conversations.current(event.userId());
@@ -68,12 +70,12 @@ public class ChatOutboundHandler {
                     .stream().filter(m -> sourceId.equals(m.sourceId())).findFirst();
             if (posted.isPresent()) {
                 confirm(save(posted.get().id(), posted.get().createdAt(), event, conversation));
-                routeOrder(event);
+                route(event);
                 return;
             }
         }
         Long inReplyTo = quoted(event.replyToExternalId(), conversation.getConversationId());
-        String text = event.order() == null ? event.text() : orderText(event.order());
+        String text = event.order() != null ? orderText(event.order()) : event.registration() != null ? "🎓 " + event.text() : event.text();
         List<OutboundEvent.File> files = event.attachments() == null ? List.of() : event.attachments();
         // Chatwoot takes attachments up to 40 MB; bigger ones (contract §14.9a, up to 4 GB) go as a line with a link
         List<OutboundEvent.File> big = files.stream().filter(f -> f.size() > CHATWOOT_ATTACHMENT_MAX_BYTES).toList();
@@ -97,7 +99,7 @@ public class ChatOutboundHandler {
                     List.of());
         }
         confirm(save(created.id(), created.createdAt(), event, conversation));
-        routeOrder(event);
+        route(event);
         log.info("Chat message {} of userId={} → Chatwoot {} (conversation {})", event.messageId(), event.userId(),
                 created.id(), conversation.getConversationId());
     }
@@ -135,10 +137,13 @@ public class ChatOutboundHandler {
         return number + " " + units[unit];
     }
 
-    /** A placed order: to sales, to the personal manager, with the order's note (once; a repeat finds it done). */
-    private void routeOrder(OutboundEvent event) {
+    /** A placed order — to sales, a registration for a course — to the training centre, with a note (once; a repeat finds it done). */
+    private void route(OutboundEvent event) {
         if (event.order() != null) {
             orders.placed(event.userId(), event.order());
+        }
+        if (event.registration() != null) {
+            registrations.created(event.userId(), event.registration());
         }
     }
 
