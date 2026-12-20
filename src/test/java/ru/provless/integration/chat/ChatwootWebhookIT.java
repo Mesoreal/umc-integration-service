@@ -82,7 +82,7 @@ class ChatwootWebhookIT extends ChatConnectorTestBase {
                 .withHeader("Content-Type", "application/pdf").withBody("%PDF-1.4 счёт")));
         String body = agentMessage(700, "Счёт во вложении", """
                 ,"attachments":[{"id":9,"file_type":"file","extension":"pdf","file_size":20,
-                  "data_url":"https://app.chatwoot-test.mesoreal.ru/rails/active_storage/blobs/redirect/abc/%D0%A1%D1%87%D1%91%D1%82.pdf",
+                  "data_url":"https://chatwoot.app-test.mesoreal.ru/rails/active_storage/blobs/redirect/abc/%D0%A1%D1%87%D1%91%D1%82.pdf",
                   "thumb_url":""}]""");
 
         webhook(body).andExpect(status().isOk());
