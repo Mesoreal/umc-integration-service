@@ -59,7 +59,7 @@ class EducationIT extends ChatConnectorTestBase {
     @Autowired
     EducationSiteSync sync;
     @Autowired
-    RemovedDateNotes notes;
+    EducationNotes notes;
 
     private final UUID user = UUID.randomUUID();
     private final UUID registration = UUID.randomUUID();
@@ -119,6 +119,33 @@ class EducationIT extends ChatConnectorTestBase {
         notes.onEvent(event("confirmed", "null"));
         chatwoot.verify(1, postRequestedFor(urlEqualTo(ACCOUNT + "/conversations/30/messages"))
                 .withRequestBody(containing("Занятие «Мезотерапия», 20.01.2027, снято с сайта")));
+    }
+
+    @Test
+    void videoCourseRequest_noteWithPriceClientAndProfile_repeatNotedFromTheEvent() throws Exception {
+        chatwoot.stubFor(get("/internal/profiles/" + user + "/access").willReturn(okJson("{\"access_level\":\"VERIFIED\",\"profile_type\":\"PHYSICAL\"}")));
+        UUID access = UUID.randomUUID();
+        handler.handle(mapper.readValue("""
+                {"type":"message.created","event_id":"%s","user_id":"%s","message_id":"%s","seq":1,
+                 "text":"Заявка на онлайн-курс: «Ботулинотерапия»","attachments":[],"created_at":"2026-12-24T10:00:00Z","order":null,
+                 "registration":{"id":"%s","kind":"online","title":"Ботулинотерапия","price":{"amount":"12000.00","currency":"RUB"}}}"""
+                .formatted(UUID.randomUUID(), user, UUID.randomUUID(), access), OutboundEvent.class), false);
+
+        String messages = ACCOUNT + "/conversations/30/messages";
+        chatwoot.verify(1, postRequestedFor(urlEqualTo(messages)).withRequestBody(
+                matchingJsonPath("$.content", equalTo("🎓 Заявка на онлайн-курс: «Ботулинотерапия»"))));
+        chatwoot.verify(1, postRequestedFor(urlEqualTo(messages)).withRequestBody(matchingJsonPath("$.private", equalTo("true")))
+                .withRequestBody(containing("💻 Заявка на видеокурс из приложения")).withRequestBody(containing("Курс: Ботулинотерапия"))
+                .withRequestBody(containing("Стоимость: 12 000,00 ₽")).withRequestBody(containing("Клиент: Иванова Анна, +79990000001"))
+                .withRequestBody(containing("Профиль: подтверждён")).withRequestBody(containing("«Открыть доступ» во вкладке «Обучение»")));
+
+        // the same access asked again after a closing: the card is the same, the event brings the note; an unknown access — nothing yet
+        String event = """
+                {"type":"access.requested","event_id":"%s","access_id":"%s","user_id":"%s","course_id":"c-1","title":"Ботулинотерапия",
+                 "is_free":false,"price":"12000.00","status":"requested","source":"app"}""";
+        notes.onEvent(new Message(event.formatted(UUID.randomUUID(), UUID.randomUUID(), user).getBytes(StandardCharsets.UTF_8), new MessageProperties()));
+        notes.onEvent(new Message(event.formatted(UUID.randomUUID(), access, user).getBytes(StandardCharsets.UTF_8), new MessageProperties()));
+        chatwoot.verify(1, postRequestedFor(urlEqualTo(messages)).withRequestBody(containing("Повторная заявка на видеокурс «Ботулинотерапия»")));
     }
 
     // ─── the site ───────────────────────────────────────────────────────────

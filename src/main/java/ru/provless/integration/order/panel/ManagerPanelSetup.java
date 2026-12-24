@@ -7,10 +7,10 @@ import org.springframework.stereotype.Component;
 import ru.provless.integration.chatwoot.ChatwootClient;
 
 /**
- * Keeps the Dashboard Apps of Chatwoot pointed at the panel (with its key): «Заказы клиента» ({@code manager-panel.url}) and
- * «Проверка документов» (the same address with {@code /reviews} instead of {@code /orders}, front requests S5 §10) — shortly after
- * start and every few minutes, like the inbox webhooks. Nothing to do by hand; no {@code manager-panel.url} or key — nothing is
- * registered.
+ * Keeps the Dashboard Apps of Chatwoot pointed at the panel (with its key): «Заказы клиента» ({@code manager-panel.url}),
+ * «Проверка документов» (the same address with {@code /reviews} instead of {@code /orders}, front requests S5 §10) and «Обучение»
+ * ({@code /education}, plan-online.md §5) — shortly after start and every few minutes, like the inbox webhooks. Nothing to do by hand;
+ * no {@code manager-panel.url} or key — nothing is registered.
  */
 @Slf4j
 @Component
@@ -18,6 +18,7 @@ public class ManagerPanelSetup {
 
     static final String TITLE = "Заказы клиента";
     static final String REVIEWS_TITLE = "Проверка документов";
+    static final String EDUCATION_TITLE = "Обучение";
 
     private final ChatwootClient chatwoot;
     private final boolean enabled;
@@ -30,6 +31,7 @@ public class ManagerPanelSetup {
         if (enabled) {
             apps.put(TITLE, withKey(url, key));
             apps.put(REVIEWS_TITLE, withKey(url.replace("/manager-panel/orders", "/manager-panel/reviews"), key));
+            apps.put(EDUCATION_TITLE, withKey(url.replace("/manager-panel/orders", "/manager-panel/education"), key));
         }
         log.info("Manager panel «{}»: enabled={} (chatwoot={}, url={}, key {})", TITLE, enabled, chatwootEnabled,
                 url.isBlank() ? "-" : url, key.isBlank() ? "missing" : "set");

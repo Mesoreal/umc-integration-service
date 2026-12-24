@@ -121,6 +121,10 @@ class ManagerPanelIT extends ChatConnectorTestBase {
         chatwoot.verify(postRequestedFor(urlEqualTo(ACCOUNT + "/dashboard_apps")).withRequestBody(equalToJson("""
                 {"dashboard_app":{"title":"Проверка документов","content":[{"type":"frame",
                  "url":"https://app-test.mesoreal.ru/manager-panel/reviews?key=panel-secret"}]}}""")));
+        // and «Обучение» (education/plan-online.md §5) — /education
+        chatwoot.verify(postRequestedFor(urlEqualTo(ACCOUNT + "/dashboard_apps")).withRequestBody(equalToJson("""
+                {"dashboard_app":{"title":"Обучение","content":[{"type":"frame",
+                 "url":"https://app-test.mesoreal.ru/manager-panel/education?key=panel-secret"}]}}""")));
 
         chatwoot.stubFor(get(ACCOUNT + "/dashboard_apps").willReturn(okJson(
                 "[{\"id\":3,\"title\":\"Заказы клиента\",\"content\":[{\"type\":\"frame\",\"url\":\"https://old/x?key=old\"}]}]")));

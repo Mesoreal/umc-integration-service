@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
@@ -13,11 +14,16 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
 
-/** education-service's internal API: the schedule and the registrations, both ways (education/task-site.md §4). */
+/**
+ * education-service's internal API: the schedule and the registrations, both ways (education/task-site.md §4); the accesses to the video
+ * courses for the panel «Обучение» (plan-online.md §5).
+ */
 @Component
 public class EducationClient {
 
@@ -35,6 +41,57 @@ public class EducationClient {
     /** {@code {registration, diploma_confirmed}}. */
     public JsonNode registration(UUID id) {
         return get("/internal/education/registrations/{id}", id);
+    }
+
+    // ─── the panel «Обучение» ────────────────────────────────────────────────
+
+    /** {@code {courses: [{course_id, title, published, is_free, price, access, source, requested_at, opened_at, opened_by}]}}. */
+    public JsonNode accessPanel(UUID userId) {
+        return refusable(() -> get("/internal/education/access?user_id={id}", userId));
+    }
+
+    /** «Мои курсы» of the client (§17.8.8): {@code {items: [...]}}. */
+    public JsonNode registrationsOf(UUID userId) {
+        return refusable(() -> get("/internal/education/registrations?user_id={id}", userId));
+    }
+
+    /** @param status {@code open} or {@code closed}; {@code by} — the agent's name for {@code opened_by} */
+    public JsonNode setAccess(UUID userId, UUID courseId, String status, String by) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("user_id", userId);
+        body.put("course_id", courseId);
+        body.put("status", status);
+        body.put("by", by);
+        return refusable(() -> read(client.put().uri("/internal/education/access").contentType(MediaType.APPLICATION_JSON).body(body)
+                .retrieve().body(byte[].class)));
+    }
+
+    /** education-service's refusal (4xx) with its answer ({@code {error_code, message}}), to pass on to the panel as it is. */
+    public static class Refused extends RuntimeException {
+        private final int status;
+        private final String body;
+
+        Refused(int status, String body) {
+            super("education-service: " + status);
+            this.status = status;
+            this.body = body;
+        }
+
+        public int status() {
+            return status;
+        }
+
+        public String body() {
+            return body;
+        }
+    }
+
+    private static JsonNode refusable(java.util.function.Supplier<JsonNode> call) {
+        try {
+            return call.get();
+        } catch (HttpClientErrorException e) {
+            throw new Refused(e.getStatusCode().value(), e.getResponseBodyAsString());
+        }
     }
 
     void replaceSchedule(byte[] siteAnswer) {

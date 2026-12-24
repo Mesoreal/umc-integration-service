@@ -110,6 +110,18 @@ public class ProfileServiceClient {
         }
     }
 
+    /** {@code access_level} of the profile ({@code NONE}, {@code PENDING}, {@code VERIFIED}, …); empty when there is no profile yet. */
+    public Optional<String> findAccessLevel(UUID userId) {
+        try {
+            String responseBody = restClient.get().uri("/internal/profiles/{userId}/access", userId).retrieve().body(String.class);
+            return Optional.ofNullable(jsonMapper.readTree(responseBody).path("access_level").asText(null));
+        } catch (HttpClientErrorException.NotFound e) {
+            return Optional.empty();
+        } catch (Exception e) {
+            throw new ProfileContactFetchException("Failed to fetch the access of userId=" + userId + " from profile-service", e);
+        }
+    }
+
     // ─── checks of documents and payers (front requests S5 §10) ────────────
 
     /** A decision for profile-service's internal API (snake_case there). {@code reason} null for an approval. */

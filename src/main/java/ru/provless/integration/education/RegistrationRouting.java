@@ -16,8 +16,10 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * A registration for a course date reached the managers' side as the user's message (education/plan.md §4): the request goes to the
- * training centre and gets a note with what the manager needs to confirm it. Once per registration; on the connector's thread.
+ * A registration for a course date (education/plan.md §4) or a request for a video course (plan-online.md §5) reached the managers'
+ * side as the user's message: the request goes to the training centre and gets a note with what the manager needs to confirm it. Once
+ * per registration; on the connector's thread. A repeated request for a video course (after a closed access) is the same card and no
+ * new message: {@link EducationNotes} notes it from the event.
  */
 @Slf4j
 @Service
@@ -48,6 +50,9 @@ public class RegistrationRouting {
 
     /** What does not answer is left out: the manager still has the course and the dates. */
     String note(UUID userId, OutboundEvent.Registration registration) {
+        if (registration.online()) {
+            return onlineNote(userId, registration);
+        }
         StringBuilder note = new StringBuilder("🎓 Заявка на обучение из приложения\n");
         line(note, "Курс", registration.title());
         line(note, "Даты", registration.dateFrom().equals(registration.dateTo()) ? day(registration.dateFrom())
@@ -72,6 +77,21 @@ public class RegistrationRouting {
             log.warn("Registration {} not read from education-service, the note is short: {}", registration.id(), e.getMessage());
         }
         return note.append("Статус для клиента меняет сделка в amoCRM: «Успешно реализовано» — «Вы записаны», отказ — запись снята.").toString();
+    }
+
+    /** The video course: the price for the invoice, the client, their profile; the access is opened in the panel «Обучение». */
+    private String onlineNote(UUID userId, OutboundEvent.Registration registration) {
+        StringBuilder note = new StringBuilder("💻 Заявка на видеокурс из приложения\n");
+        line(note, "Курс", registration.title());
+        line(note, "Стоимость", registration.price() == null ? "в карточке курса не указана" : OrderRouting.money(registration.price().amount()) + " ₽");
+        try {
+            profiles.findContactInfo(userId).map(RegistrationRouting::contact).ifPresent(c -> line(note, "Клиент", c));
+            line(note, "Профиль", "VERIFIED".equals(profiles.findAccessLevel(userId).orElse(null)) ? "подтверждён" : "не подтверждён");
+        } catch (RuntimeException e) {
+            log.warn("Access {}: no contact in the note: {}", registration.id(), e.getMessage());
+        }
+        return note.append("Счёт — клиенту сюда, в чат. После оплаты — «Открыть доступ» во вкладке «Обучение» справа; клиент получит пуш, "
+                + "карточка в его чате станет «Оплачено».").toString();
     }
 
     private static String price(JsonNode r) {

@@ -28,10 +28,16 @@ public record OutboundEvent(String type, UUID eventId, UUID userId,
                             // message.created of a registration for a course date
                             Registration registration) {
 
-    /** The registration card of the user's message (education/plan.md §4); dates are {@code YYYY-MM-DD}. */
+    /**
+     * The registration card of the user's message (education/plan.md §4); dates are {@code YYYY-MM-DD}. {@code kind} — {@code session}
+     * (null before 24.12.2026) or {@code online}: a request for a video course (plan-online.md §5) with a {@code price} and no dates.
+     */
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record Registration(UUID id, String title, String dateFrom, String dateTo, boolean waitlist) {
+    public record Registration(UUID id, String kind, String title, String dateFrom, String dateTo, boolean waitlist, Money price) {
+        public boolean online() {
+            return "online".equals(kind);
+        }
     }
 
     /** The order card of the user's message (orders/plan-manager.md §2.1). */
