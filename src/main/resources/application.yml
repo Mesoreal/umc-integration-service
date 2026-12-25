@@ -39,9 +39,10 @@ spring:
           max-interval: 30s
 
 logging:
+  # DEBUG adds the successful rounds of the scheduled work; switched on by the variable, without a build
   level:
     root: INFO
-    ru.provless.integration: DEBUG
+    ru.provless.integration: ${APP_LOG_LEVEL:INFO}
 
 # Shared secret authenticating inbound /internal/* requests (from profile-service).
 # Same mesh-wide key already used between auth-service and phone-auth.

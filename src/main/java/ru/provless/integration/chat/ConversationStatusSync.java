@@ -37,6 +37,6 @@ public class ConversationStatusSync {
             conversations.findById(id).filter(ChatConversation::isCurrent)
                     .ifPresent(c -> inbound.send(new InboundEvents.ConversationStatus(c.getUserId(), c.isOpen())));
         }
-        log.info("Conversation status of {} current requests sent to chat-service", ids.size());
+        log.debug("Conversation status of {} current requests sent to chat-service", ids.size());
     }
 }

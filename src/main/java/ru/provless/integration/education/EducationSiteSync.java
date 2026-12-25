@@ -87,7 +87,7 @@ public class EducationSiteSync {
             }
             education.replaceSchedule(answer.getBody());
             etag = answer.getHeaders().getFirst(HttpHeaders.ETAG);
-            log.info("Schedule of the site handed to education-service: {} bytes", answer.getBody() == null ? 0 : answer.getBody().length);
+            log.debug("Schedule of the site handed to education-service: {} bytes", answer.getBody() == null ? 0 : answer.getBody().length);
         });
     }
 
