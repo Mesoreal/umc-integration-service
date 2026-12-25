@@ -27,8 +27,12 @@ public class ReviewRouting {
     private final DocumentReviewRepository documentReviews;
     private final ChatwootReviews reviews;
 
-    /** profile-service, a new LEGAL / IE payer. */
-    public record PayerAddedEvent(UUID userId, UUID organizationId) {
+    /** profile-service, a new LEGAL / IE payer; {@code repeat} — the same payer again (sent anew after a rejection, a new licence). */
+    public record PayerAddedEvent(UUID userId, UUID organizationId, Boolean repeat) {
+
+        public PayerAddedEvent(UUID userId, UUID organizationId) {
+            this(userId, organizationId, false);
+        }
     }
 
     @Async
@@ -43,7 +47,8 @@ public class ReviewRouting {
 
     @RabbitListener(queues = RabbitConfig.PROFILE_PAYER_ADDED_QUEUE)
     public void onPayerAdded(PayerAddedEvent event) {
-        log.info("profile.payer-added: userId={} organizationId={}", event.userId(), event.organizationId());
-        reviews.open(RejectionReasons.Kind.PAYER, event.organizationId(), event.userId(), null);
+        boolean repeat = Boolean.TRUE.equals(event.repeat());
+        log.info("profile.payer-added: userId={} organizationId={} repeat={}", event.userId(), event.organizationId(), repeat);
+        reviews.open(RejectionReasons.Kind.PAYER, event.organizationId(), event.userId(), null, repeat);
     }
 }

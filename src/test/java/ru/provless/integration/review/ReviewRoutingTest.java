@@ -37,6 +37,16 @@ class ReviewRoutingTest {
         verify(reviews, never()).open(any(), any(), any(), any());
     }
 
+    @Test
+    void aPayer_toChatwoot_sentAgainReopensTheRequest() {
+        UUID user = UUID.randomUUID();
+        UUID payer = UUID.randomUUID();
+        routing.onPayerAdded(new ReviewRouting.PayerAddedEvent(user, payer));
+        verify(reviews).open(RejectionReasons.Kind.PAYER, payer, user, null, false);
+        routing.onPayerAdded(new ReviewRouting.PayerAddedEvent(user, payer, true));
+        verify(reviews).open(RejectionReasons.Kind.PAYER, payer, user, null, true);
+    }
+
     private DocumentReview review(String profileType) {
         DocumentReview review = new DocumentReview();
         review.setId(UUID.randomUUID());

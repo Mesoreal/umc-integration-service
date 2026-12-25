@@ -20,6 +20,11 @@ final class PayerNote {
     }
 
     static String of(JsonNode payer, String client) {
+        return of(payer, client, false);
+    }
+
+    /** {@code repeat} — the request was reopened: the payer is sent again after a rejection, or with a new licence (§17.2). */
+    static String of(JsonNode payer, String client, boolean repeat) {
         String type = payer.path("payer_type").asText();
         boolean legal = "LEGAL".equals(type);
         boolean selfEmployed = "SELF_EMPLOYED".equals(type);
@@ -35,6 +40,15 @@ final class PayerNote {
         String until = text(payer, "license_valid_until");
         line(text, "Лицензия", text(payer, "license_number") == null ? null
                 : text(payer, "license_number") + (until == null ? "" : ", до " + LocalDate.parse(until).format(DAY)));
+        JsonNode review = payer.path("license_review");
+        if ("PENDING".equals(review.path("status").asText(null))) {
+            String newUntil = text(review, "license_valid_until");
+            text.append("\n⚠ Новая лицензия взамен истёкшей: ").append(orDash(text(review, "license_number")))
+                    .append(newUntil == null ? ", бессрочная" : ", до " + LocalDate.parse(newUntil).format(DAY))
+                    .append(". Плательщик проверен ранее и остаётся проверенным; решение — только о новой лицензии.\n");
+        } else if (repeat) {
+            text.append("\n⚠ Повторная отправка после отказа: реквизиты и лицензия заменены клиентом.\n");
+        }
 
         if (selfEmployed) {
             // a self-employed reaches the manager only when the app could not check the INN at the FNS (24.11.2026)
@@ -129,5 +143,9 @@ final class PayerNote {
     static String text(JsonNode json, String field) {
         JsonNode value = json.path(field);
         return value.isNull() || value.isMissingNode() || value.asText().isBlank() ? null : value.asText();
+    }
+
+    private static String orDash(String s) {
+        return s == null || s.isBlank() ? "—" : s;
     }
 }

@@ -65,6 +65,10 @@ public class ReviewRequest {
     @Column(name = "decided_at")
     private OffsetDateTime decidedAt;
 
+    /** The payer was sent again (§17.2) and the decided request went back to the queue; null — never. */
+    @Column(name = "reopened_at")
+    private OffsetDateTime reopenedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;

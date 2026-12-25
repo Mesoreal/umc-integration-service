@@ -156,6 +156,52 @@ class ChatwootReviewsIT extends ChatConnectorTestBase {
     }
 
     @Test
+    void payerSentAgain_theDecidedRequestIsReopened_withANewConversation_andTheNoteSaysSo() throws Exception {
+        reviews.open(RejectionReasons.Kind.PAYER, payer, user, null);
+        ReviewRequest first = requests.findByKindAndSubjectId(RejectionReasons.Kind.PAYER, payer).orElseThrow();
+        api("POST", "/reviews/" + first.getId() + "/decision",
+                "{\"approved\":false,\"reason\":\"LICENSE_INVALID\",\"comment\":\"Срок истёк\",\"agent_name\":\"Пётр\"}").andExpect(status().isOk());
+        // the same event again without the flag changes nothing
+        routing.onPayerAdded(new ReviewRouting.PayerAddedEvent(user, payer, false));
+        assertThat(requests.findById(first.getId()).orElseThrow().getStatus()).isEqualTo(ReviewRequest.Status.DECIDED);
+
+        chatwoot.stubFor(post(ACCOUNT + "/conversations").willReturn(okJson("{\"id\":42,\"inbox_id\":9,\"status\":\"open\"}")));
+        chatwoot.stubFor(post(ACCOUNT + "/conversations/42/messages").willReturn(okJson("{\"id\":801,\"created_at\":1793490001}")));
+        routing.onPayerAdded(new ReviewRouting.PayerAddedEvent(user, payer, true));
+
+        ReviewRequest reopened = requests.findById(first.getId()).orElseThrow();
+        assertThat(reopened.getStatus()).isEqualTo(ReviewRequest.Status.OPEN);
+        assertThat(reopened.getConversationId()).isEqualTo(42L);
+        assertThat(reopened.getDecision()).isNull();
+        assertThat(reopened.getReopenedAt()).isNotNull();
+        chatwoot.verify(postRequestedFor(urlEqualTo(ACCOUNT + "/conversations/42/messages"))
+                .withRequestBody(containing("Повторная отправка после отказа")));
+        assertThat(requests.findFirstByConversationIdOrderByCreatedAtDesc(42L)).isPresent();
+    }
+
+    @Test
+    void aNewLicenceOnReview_theNoteAndTheFileAreAboutIt() throws Exception {
+        UUID newLicence = UUID.randomUUID();
+        services.stubFor(get("/internal/profiles/" + user + "/organizations/" + payer).willReturn(okJson("""
+                {"id":"%s","payer_type":"LEGAL","name":"ООО Клиника","inn":"7701234567","kpp":"770101001","address":"Москва",
+                 "license_number":"ЛО-77-01-1","license_valid_until":"2026-03-01","license_file_id":"%s","verification_status":"VERIFIED",
+                 "license_review":{"status":"PENDING","license_number":"ЛО-77-01-9","license_valid_until":"2031-03-01","license_file_id":"%s"}}"""
+                .formatted(payer, licence, newLicence))));
+        services.stubFor(get("/internal/storage/" + user + "/" + newLicence)
+                .willReturn(aResponse().withHeader("Content-Type", "application/pdf").withBody("%PDF-NEW")));
+
+        routing.onPayerAdded(new ReviewRouting.PayerAddedEvent(user, payer, true));
+
+        chatwoot.verify(postRequestedFor(urlEqualTo(ACCOUNT + "/conversations/41/messages"))
+                .withRequestBody(containing("Новая лицензия взамен истёкшей: ЛО-77-01-9, до 01.03.2031"))
+                .withRequestBody(containing("остаётся проверенным")));
+        chatwoot.verify(postRequestedFor(urlEqualTo(ACCOUNT + "/conversations/41/messages"))
+                .withHeader("Content-Type", containing("multipart/form-data")).withRequestBody(containing("%PDF-NEW")));
+        chatwoot.verify(0, postRequestedFor(urlEqualTo(ACCOUNT + "/conversations/41/messages"))
+                .withHeader("Content-Type", containing("multipart/form-data")).withRequestBody(containing("%PDF-1.4")));
+    }
+
+    @Test
     void chatwootFailing_requestWaits_theRetryPassDeliversIt() {
         chatwoot.stubFor(post(ACCOUNT + "/conversations").willReturn(aResponse().withStatus(503)));
         reviews.open(RejectionReasons.Kind.PAYER, payer, user, null);

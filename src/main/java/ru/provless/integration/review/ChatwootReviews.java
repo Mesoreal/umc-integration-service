@@ -63,8 +63,28 @@ public class ChatwootReviews {
 
     /** A new request (once per document / payer) — into Chatwoot now if it is on, else by the retry pass. */
     public ReviewRequest open(RejectionReasons.Kind kind, UUID subjectId, UUID userId, UUID documentReviewId) {
+        return open(kind, subjectId, userId, documentReviewId, false);
+    }
+
+    /**
+     * {@code again} — the same payer sent anew (§17.2): a decided or cancelled request goes back to the queue and gets a new
+     * conversation; the old one stays resolved. A request still open is left as it is.
+     */
+    public ReviewRequest open(RejectionReasons.Kind kind, UUID subjectId, UUID userId, UUID documentReviewId, boolean again) {
         ReviewRequest request = requests.findByKindAndSubjectId(kind, subjectId)
                 .orElseGet(() -> requests.save(new ReviewRequest(kind, subjectId, userId, documentReviewId)));
+        if (again && (request.getStatus() == ReviewRequest.Status.DECIDED || request.getStatus() == ReviewRequest.Status.CANCELLED)) {
+            request.setStatus(ReviewRequest.Status.QUEUED);
+            request.setConversationId(null);
+            request.setDecision(null);
+            request.setDecidedBy(null);
+            request.setDecidedAt(null);
+            request.setAttempts(0);
+            request.setLastError(null);
+            request.setReopenedAt(OffsetDateTime.now());
+            request = requests.save(request);
+            log.info("Review request {} ({} {}) of userId={} reopened", request.getId(), kind, subjectId, userId);
+        }
         log.info("Review request {} ({} {}) of userId={}: {}", request.getId(), kind, subjectId, userId, request.getStatus());
         if (enabled && request.getStatus() == ReviewRequest.Status.QUEUED) {
             deliver(request);
@@ -131,11 +151,14 @@ public class ChatwootReviews {
                 return Optional.empty();
             }
             List<ChatwootUpload> files = new ArrayList<>();
-            String licenseFile = payer.get().path("license_file_id").asText(null);
+            JsonNode review = payer.get().path("license_review");
+            boolean newLicence = "PENDING".equals(review.path("status").asText(null));
+            // a new licence on review: its file is what the manager checks, not the expired one
+            String licenseFile = (newLicence ? review : payer.get()).path("license_file_id").asText(null);
             if (licenseFile != null && !licenseFile.isBlank()) {
-                files.add(upload("Лицензия", profiles.fetchFile(request.getUserId(), UUID.fromString(licenseFile))));
+                files.add(upload(newLicence ? "Новая лицензия" : "Лицензия", profiles.fetchFile(request.getUserId(), UUID.fromString(licenseFile))));
             }
-            return Optional.of(new Note(PayerNote.of(payer.get(), client), files));
+            return Optional.of(new Note(PayerNote.of(payer.get(), client, request.getReopenedAt() != null), files));
         }
         DocumentReview review = request.getDocumentReviewId() == null ? null
                 : documentReviews.findById(request.getDocumentReviewId()).orElse(null);
